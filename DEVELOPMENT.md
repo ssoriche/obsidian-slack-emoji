@@ -275,17 +275,15 @@ EditorSuggest-based autocomplete:
 ### Version Bumping
 
 ```bash
-# Update version in manifest.json and package.json
+# On main: bumps package.json, manifest.json and versions.json, opens a PR
 make release VERSION=1.2.3
 
-# Or manually:
-vim manifest.json  # Update "version": "1.2.3"
-vim package.json   # Update "version": "1.2.3"
-git add manifest.json package.json
-git commit -m "chore: bump version to 1.2.3"
-git tag v1.2.3
-git push && git push --tags
+# After the PR merges: tags main as 1.2.3 and pushes the tag
+make tag-release VERSION=1.2.3
 ```
+
+Tags carry no `v` prefix: Obsidian and BRAT expect the release tag to equal the
+`version` in `manifest.json` exactly.
 
 ### GitHub Actions
 
@@ -293,8 +291,8 @@ The release is automated via GitHub Actions:
 
 1. **Tag push** triggers `.github/workflows/release.yml`
 2. **CI runs**: lint, typecheck, test, build
-3. **Release created**: Auto-generated notes from commits
-4. **Files attached**: main.js, manifest.json, styles.css
+3. **Release created**: Notes from the matching `CHANGELOG.md` section (auto-generated if absent)
+4. **Files attached**: main.js, manifest.json, styles.css, with build provenance attestation
 
 ### Pre-Release Checklist
 
