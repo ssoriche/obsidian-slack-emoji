@@ -54,6 +54,7 @@ export class EmojiDecorator {
                     skipRanges.push({ from: node.from, to: node.to });
                     return false;
                 }
+                return undefined;
             },
         });
 
@@ -70,7 +71,7 @@ export class EmojiDecorator {
                 continue;
             }
 
-            const shortcode = match[1];
+            const shortcode = match[1] ?? '';
             const emoji = this.emojiManager.findByShortcode(shortcode);
 
             if (emoji) {
