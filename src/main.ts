@@ -22,8 +22,6 @@ export default class SlackEmojiPlugin extends Plugin {
      * Called when plugin is loaded
      */
     async onload(): Promise<void> {
-        console.log('Loading Slack Emoji plugin');
-
         // Load settings
         await this.loadSettings();
 
@@ -34,7 +32,6 @@ export default class SlackEmojiPlugin extends Plugin {
         if (this.settings.enableUnicodeEmoji) {
             try {
                 await this.emojiManager.loadUnicodeEmojis();
-                console.log('Unicode emoji loaded');
             } catch (error) {
                 console.error('Failed to load Unicode emoji:', error);
             }
@@ -51,60 +48,68 @@ export default class SlackEmojiPlugin extends Plugin {
 
         // Start file watcher for custom emoji (loads files from disk)
         if (this.settings.enableCustomEmoji) {
-            try {
-                this.emojiWatcher = new CustomEmojiWatcher(
-                    this.app.vault,
-                    this.emojiManager,
-                    this.settings.customEmojiFolder
-                );
-                await this.emojiWatcher.start();
-                console.log(
-                    `Custom emoji watcher started for folder: ${this.settings.customEmojiFolder}`
-                );
-            } catch (error) {
-                console.error('Failed to start custom emoji watcher:', error);
-            }
-
-            // Sync metadata for any on-disk emoji missing from settings
-            await this.syncCustomEmojiMetadata();
-
-            // Apply saved aliases from settings
-            this.loadCustomEmojisFromSettings();
+            await this.startCustomEmojiWatcher();
         }
 
-        // Register autocomplete suggester
-        if (this.settings.enableAutocomplete) {
-            this.emojiSuggester = new EmojiSuggester(
-                this.app,
-                this.emojiManager,
-                this.settings.autocompleteMinChars
-            );
-            this.registerEditorSuggest(this.emojiSuggester);
-            console.log('Emoji autocomplete suggester registered');
-        }
+        // Register autocomplete suggester; it checks enableAutocomplete on each trigger
+        this.emojiSuggester = new EmojiSuggester(this.app, this.emojiManager, () => this.settings);
+        this.registerEditorSuggest(this.emojiSuggester);
 
         // Add settings tab
         this.addSettingTab(new SlackEmojiSettingTab(this.app, this));
-
-        console.log('Slack Emoji plugin loaded');
     }
 
     /**
      * Called when plugin is unloaded
      */
     onunload(): void {
-        console.log('Unloading Slack Emoji plugin');
-
         // Clean up file watcher
-        if (this.emojiWatcher) {
-            this.emojiWatcher.stop();
-            this.emojiWatcher = null;
-        }
+        this.stopCustomEmojiWatcher();
 
         // Editor extensions and suggesters are automatically disposed by Obsidian
 
         this.emojiSuggester = null;
         this.emojiManager = null;
+    }
+
+    /**
+     * (Re)start the custom emoji watcher for the configured folder, then
+     * reconcile settings metadata and saved aliases with what is on disk.
+     */
+    async startCustomEmojiWatcher(): Promise<void> {
+        if (!this.emojiManager) return;
+        this.stopCustomEmojiWatcher();
+
+        try {
+            this.emojiWatcher = new CustomEmojiWatcher(
+                this.app.vault,
+                this.emojiManager,
+                this.settings.customEmojiFolder
+            );
+            await this.emojiWatcher.start();
+        } catch (error) {
+            console.error('Failed to start custom emoji watcher:', error);
+        }
+
+        // Sync metadata for any on-disk emoji missing from settings
+        await this.syncCustomEmojiMetadata();
+
+        // Apply saved aliases from settings
+        this.loadCustomEmojisFromSettings();
+    }
+
+    /**
+     * Stop the custom emoji watcher and unload the custom emoji it loaded
+     */
+    stopCustomEmojiWatcher(): void {
+        this.emojiWatcher?.stop();
+        this.emojiWatcher = null;
+
+        if (this.emojiManager) {
+            for (const emoji of this.emojiManager.getCustomEmojis()) {
+                this.emojiManager.removeCustomEmoji(emoji.shortcode);
+            }
+        }
     }
 
     /**
@@ -146,7 +151,7 @@ export default class SlackEmojiPlugin extends Plugin {
      */
     async loadSettings(): Promise<void> {
         const loaded = (await this.loadData()) as Partial<EmojiSettings> | null;
-        this.settings = validateSettings(loaded ?? {});
+        this.settings = validateSettings(loaded ?? {}, this.app.vault.configDir);
     }
 
     /**

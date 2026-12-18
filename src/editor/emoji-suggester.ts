@@ -8,7 +8,9 @@ import type {
     TFile,
 } from 'obsidian';
 import type { EmojiManager } from '../emoji-manager';
-import type { Emoji } from '../types/emoji';
+import type { Emoji, EmojiSettings } from '../types/emoji';
+
+type SuggesterSettings = Pick<EmojiSettings, 'enableAutocomplete' | 'autocompleteMinChars'>;
 
 /**
  * Autocomplete suggester for emoji shortcodes
@@ -16,23 +18,29 @@ import type { Emoji } from '../types/emoji';
  */
 export class EmojiSuggester extends EditorSuggest<Emoji> {
     private emojiManager: EmojiManager;
-    private minChars: number;
+    private getSettings: () => SuggesterSettings;
 
-    constructor(app: App, emojiManager: EmojiManager, minChars = 2) {
+    /**
+     * @param getSettings Read on every trigger so settings changes apply without a reload
+     */
+    constructor(app: App, emojiManager: EmojiManager, getSettings: () => SuggesterSettings) {
         super(app);
         this.emojiManager = emojiManager;
-        this.minChars = minChars;
+        this.getSettings = getSettings;
     }
 
     /**
      * Detect when to trigger suggestions
-     * Triggers when user types : followed by at least minChars characters
+     * Triggers when user types : followed by at least autocompleteMinChars characters
      */
     onTrigger(
         cursor: EditorPosition,
         editor: Editor,
         _file: TFile | null
     ): EditorSuggestTriggerInfo | null {
+        const { enableAutocomplete, autocompleteMinChars } = this.getSettings();
+        if (!enableAutocomplete) return null;
+
         // Get text from start of line to cursor
         const line = editor.getLine(cursor.line);
         const textBeforeCursor = line.substring(0, cursor.ch);
@@ -42,10 +50,10 @@ export class EmojiSuggester extends EditorSuggest<Emoji> {
         const match = regex.exec(textBeforeCursor);
         if (!match) return null;
 
-        const query = match[1];
+        const query = match[1] ?? '';
 
         // Only trigger if query meets minimum length
-        if (query.length < this.minChars) return null;
+        if (query.length < autocompleteMinChars) return null;
 
         return {
             start: { line: cursor.line, ch: cursor.ch - query.length - 1 }, // Include the :

@@ -1,22 +1,21 @@
 {
     "compilerOptions": {
-        "target": "ES2018",
+        "target": "ES2022",
         "module": "ESNext",
-        "lib": ["ES2018", "DOM"],
-        "moduleResolution": "node",
+        "lib": ["ES2022", "DOM"],
+        "moduleResolution": "bundler",
         "allowSyntheticDefaultImports": true,
         "esModuleInterop": true,
         "strict": true,
+        "noImplicitReturns": true,
+        "noFallthroughCasesInSwitch": true,
+        "noUncheckedIndexedAccess": true,
         "skipLibCheck": true,
         "forceConsistentCasingInFileNames": true,
         "noEmit": true,
         "resolveJsonModule": true,
         "isolatedModules": true,
-        "types": ["node"],
-        "baseUrl": ".",
-        "paths": {
-            "*": ["node_modules/*"]
-        }
+        "types": ["node"]
     },
     "include": ["src/**/*.ts"],
     "exclude": ["node_modules", "**/*.test.ts"]

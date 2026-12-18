@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { EmojiWidget } from './emoji-widget';
+import type { EditorView } from '@codemirror/view';
 import type { UnicodeEmoji, CustomEmoji } from '../types/emoji';
+
+// toDOM only needs the view to find the owning document
+const view = { dom: document.createElement('div') } as unknown as EditorView;
 
 describe('EmojiWidget', () => {
     let unicodeEmoji: UnicodeEmoji;
@@ -30,7 +34,7 @@ describe('EmojiWidget', () => {
     describe('toDOM', () => {
         it('should render Unicode emoji as span', () => {
             const widget = new EmojiWidget(unicodeEmoji, 'thumbsup');
-            const element = widget.toDOM();
+            const element = widget.toDOM(view);
 
             expect(element.tagName).toBe('SPAN');
             expect(element.className).toContain('emoji');
@@ -44,7 +48,7 @@ describe('EmojiWidget', () => {
 
         it('should render custom emoji as img', () => {
             const widget = new EmojiWidget(customEmoji, 'logo');
-            const element = widget.toDOM();
+            const element = widget.toDOM(view);
 
             expect(element.tagName).toBe('IMG');
             expect(element.className).toContain('emoji');
@@ -60,8 +64,8 @@ describe('EmojiWidget', () => {
             const widget1 = new EmojiWidget(unicodeEmoji, 'thumbsup');
             const widget2 = new EmojiWidget(unicodeEmoji, '+1');
 
-            const element1 = widget1.toDOM();
-            const element2 = widget2.toDOM();
+            const element1 = widget1.toDOM(view);
+            const element2 = widget2.toDOM(view);
 
             expect(element1.getAttribute('title')).toBe(':thumbsup:');
             expect(element2.getAttribute('title')).toBe(':+1:');
