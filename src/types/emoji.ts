@@ -102,7 +102,7 @@ export interface CustomEmojiMetadata {
 export interface EmojiSettings {
     /**
      * Folder path for custom emoji (vault-relative)
-     * Default: ".obsidian/emoji"
+     * Default: "<configDir>/emoji", resolved at load time from Vault#configDir
      */
     customEmojiFolder: string;
 
@@ -137,10 +137,11 @@ export interface EmojiSettings {
 }
 
 /**
- * Default settings
+ * Default settings. customEmojiFolder is empty here because the config folder
+ * is user-configurable; validateSettings resolves it from Vault#configDir.
  */
 export const DEFAULT_SETTINGS: EmojiSettings = {
-    customEmojiFolder: '.obsidian/emoji',
+    customEmojiFolder: '',
     enableUnicodeEmoji: true,
     enableCustomEmoji: true,
     enableAutocomplete: true,

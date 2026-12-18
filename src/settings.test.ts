@@ -108,7 +108,7 @@ describe('findMissingMetadata', () => {
 
 describe('validateSettings', () => {
     it('should return defaults for empty input', () => {
-        const settings = validateSettings({});
+        const settings = validateSettings({}, '.obsidian');
 
         expect(settings.customEmojiFolder).toBe('.obsidian/emoji');
         expect(settings.enableUnicodeEmoji).toBe(true);
@@ -117,13 +117,40 @@ describe('validateSettings', () => {
     });
 
     it('should merge loaded settings with defaults', () => {
-        const settings = validateSettings({
-            enableUnicodeEmoji: false,
-            customEmojiFolder: 'my-emoji',
-        });
+        const settings = validateSettings(
+            {
+                enableUnicodeEmoji: false,
+                customEmojiFolder: 'my-emoji',
+            },
+            '.obsidian'
+        );
 
         expect(settings.enableUnicodeEmoji).toBe(false);
         expect(settings.customEmojiFolder).toBe('my-emoji');
         expect(settings.enableCustomEmoji).toBe(true);
+    });
+
+    it('should resolve the default folder from a custom config dir', () => {
+        const settings = validateSettings({}, '.config');
+
+        expect(settings.customEmojiFolder).toBe('.config/emoji');
+    });
+
+    it('should fall back to the default folder when the stored one is blank', () => {
+        const settings = validateSettings({ customEmojiFolder: '   ' }, '.obsidian');
+
+        expect(settings.customEmojiFolder).toBe('.obsidian/emoji');
+    });
+
+    it('should not share the customEmojis array with DEFAULT_SETTINGS', () => {
+        const settings = validateSettings({}, '.obsidian');
+        settings.customEmojis.push({
+            shortcode: 'x',
+            filename: 'x.png',
+            aliases: [],
+            addedDate: 0,
+        });
+
+        expect(validateSettings({}, '.obsidian').customEmojis).toEqual([]);
     });
 });

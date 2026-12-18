@@ -2,14 +2,25 @@ import type { EmojiSettings, CustomEmoji, CustomEmojiMetadata } from './types/em
 import { DEFAULT_SETTINGS } from './types/emoji';
 
 /**
- * Validates and merges loaded settings with defaults
+ * Default custom emoji folder inside the vault's config folder
  */
-export function validateSettings(loaded: Partial<EmojiSettings>): EmojiSettings {
+export function defaultEmojiFolder(configDir: string): string {
+    return `${configDir}/emoji`;
+}
+
+/**
+ * Validates and merges loaded settings with defaults
+ * @param configDir The vault's config folder (Vault#configDir)
+ */
+export function validateSettings(loaded: Partial<EmojiSettings>, configDir: string): EmojiSettings {
+    const folder = loaded.customEmojiFolder?.trim();
     return {
         ...DEFAULT_SETTINGS,
         ...loaded,
-        // Ensure required fields
-        customEmojis: loaded.customEmojis ?? DEFAULT_SETTINGS.customEmojis,
+        customEmojiFolder:
+            folder === undefined || folder === '' ? defaultEmojiFolder(configDir) : folder,
+        // Copy so mutations never touch DEFAULT_SETTINGS
+        customEmojis: [...(loaded.customEmojis ?? DEFAULT_SETTINGS.customEmojis)],
     };
 }
 

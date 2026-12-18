@@ -46,31 +46,7 @@
 }
 
 /* Settings gallery */
-.emoji-gallery {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    gap: 16px;
-    margin-top: 16px;
-}
-
-.emoji-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: 12px;
-    border: 1px solid var(--background-modifier-border);
-    border-radius: 8px;
-}
-
-.emoji-preview-large {
-    width: 64px;
-    height: 64px;
-    object-fit: contain;
-}
-
-.emoji-actions {
-    display: flex;
-    gap: 8px;
-    justify-content: center;
+.emoji-gallery-preview {
+    vertical-align: middle;
+    margin-right: var(--size-4-2);
 }
