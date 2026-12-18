@@ -156,16 +156,16 @@ tag-release:
 		echo "Did version-bump.mjs run correctly?"; \
 		exit 1; \
 	fi
-	@if git tag -l "v$(VERSION)" | grep -q .; then \
-		echo "Error: Local tag v$(VERSION) already exists. Run: git tag -d v$(VERSION)"; \
+	@if git tag -l "$(VERSION)" | grep -q .; then \
+		echo "Error: Local tag $(VERSION) already exists. Run: git tag -d $(VERSION)"; \
 		exit 1; \
 	fi
-	@if git ls-remote --tags origin "refs/tags/v$(VERSION)" | grep -q .; then \
-		echo "Error: Tag v$(VERSION) already exists on origin."; \
+	@if git ls-remote --tags origin "refs/tags/$(VERSION)" | grep -q .; then \
+		echo "Error: Tag $(VERSION) already exists on origin."; \
 		exit 1; \
 	fi
-	@git tag -a "v$(VERSION)" -m "Release v$(VERSION)"
-	@git push origin "v$(VERSION)"
+	@git tag -a "$(VERSION)" -m "Release $(VERSION)"
+	@git push origin "$(VERSION)"
 	@echo ""
-	@echo "Tag v$(VERSION) pushed successfully!"
+	@echo "Tag $(VERSION) pushed successfully!"
 	@echo "Monitor the release workflow with: gh run watch"
