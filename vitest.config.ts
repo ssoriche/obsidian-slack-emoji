@@ -13,6 +13,7 @@ export default defineConfig({
                 'src/**/*.test.ts',
                 'src/main.ts',
                 'src/settings-tab.ts',
+                'src/ui/**', // Obsidian Modal subclasses require the Obsidian runtime
                 'src/editor/emoji-decorator.ts', // Requires CodeMirror integration testing
                 'src/editor/emoji-plugin.ts', // Requires CodeMirror integration testing
                 'src/editor/emoji-suggester.ts', // EditorSuggest requires Obsidian runtime

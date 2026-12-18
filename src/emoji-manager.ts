@@ -32,10 +32,6 @@ export class EmojiManager {
                 this.aliasIndex.set(alias, emoji.shortcode);
             }
         }
-
-        console.log(
-            `Loaded ${String(this.unicodeEmojis.size)} Unicode emoji with ${String(this.aliasIndex.size)} aliases`
-        );
     }
 
     /**

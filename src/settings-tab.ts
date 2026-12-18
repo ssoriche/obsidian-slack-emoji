@@ -1,490 +1,350 @@
-import { PluginSettingTab, Setting, Notice } from 'obsidian';
-import type { App } from 'obsidian';
+import { Notice, PluginSettingTab, debounce } from 'obsidian';
+import type { App, SettingDefinitionItem, SettingDefinitionRender } from 'obsidian';
 import type SlackEmojiPlugin from './main';
 import type { CustomEmojiMetadata, CustomEmoji } from './types/emoji';
+import { ConfirmModal, EditAliasesModal } from './ui/modals';
+
+const ACCEPTED_IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/svg+xml,image/webp';
 
 /**
- * Settings tab for Slack Emoji plugin
+ * Settings tab for Slack Emoji plugin, built on the declarative settings API
+ * (Obsidian 1.13+) so every setting is indexed by the settings search.
  */
 export class SlackEmojiSettingTab extends PluginSettingTab {
-    plugin: SlackEmojiPlugin;
-
-    constructor(app: App, plugin: SlackEmojiPlugin) {
-        super(app, plugin);
-        this.plugin = plugin;
-    }
-
-    display(): void {
-        const { containerEl } = this;
-        containerEl.empty();
-
-        // Header
-        containerEl.createEl('h2', { text: 'Slack Emoji Settings' });
-
-        // Feature Toggles Section
-        containerEl.createEl('h3', { text: 'Features' });
-
-        new Setting(containerEl)
-            .setName('Enable Unicode emoji')
-            .setDesc('Render standard Unicode emoji using Emojibase data (e.g., :thumbsup: → 👍)')
-            .addToggle((toggle) =>
-                toggle.setValue(this.plugin.settings.enableUnicodeEmoji).onChange(async (value) => {
-                    this.plugin.settings.enableUnicodeEmoji = value;
-                    await this.plugin.saveSettings();
-
-                    if (value && this.plugin.emojiManager) {
-                        await this.plugin.emojiManager.loadUnicodeEmojis();
-                        new Notice('Unicode emoji loaded');
-                    }
-                })
-            );
-
-        new Setting(containerEl)
-            .setName('Enable custom emoji')
-            .setDesc(
-                'Load custom emoji from folder and render them in notes (e.g., :custom_logo: → image)'
-            )
-            .addToggle((toggle) =>
-                toggle.setValue(this.plugin.settings.enableCustomEmoji).onChange(async (value) => {
-                    this.plugin.settings.enableCustomEmoji = value;
-                    await this.plugin.saveSettings();
-
-                    // Restart watcher if needed
-                    if (value) {
-                        await this.startCustomEmojiWatcher();
-                    } else {
-                        this.stopCustomEmojiWatcher();
-                    }
-                })
-            );
-
-        new Setting(containerEl)
-            .setName('Enable autocomplete')
-            .setDesc('Show emoji suggestions when typing :shortcode')
-            .addToggle((toggle) =>
-                toggle.setValue(this.plugin.settings.enableAutocomplete).onChange(async (value) => {
-                    this.plugin.settings.enableAutocomplete = value;
-                    await this.plugin.saveSettings();
-                })
-            );
-
-        new Setting(containerEl)
-            .setName('Autocomplete minimum characters')
-            .setDesc('Minimum characters to type before showing suggestions (default: 2)')
-            .addText((text) =>
-                text
-                    .setPlaceholder('2')
-                    .setValue(String(this.plugin.settings.autocompleteMinChars))
-                    .onChange(async (value) => {
-                        const num = parseInt(value, 10);
-                        if (!isNaN(num) && num >= 0) {
-                            this.plugin.settings.autocompleteMinChars = num;
-                            await this.plugin.saveSettings();
-                        }
-                    })
-            );
-
-        // Custom Emoji Section
-        containerEl.createEl('h3', { text: 'Custom Emoji' });
-
-        new Setting(containerEl)
-            .setName('Custom emoji folder')
-            .setDesc(
-                "Vault folder containing custom emoji images (will be created if it doesn't exist)"
-            )
-            .addText((text) =>
-                text
-                    .setPlaceholder('.obsidian/emoji')
-                    .setValue(this.plugin.settings.customEmojiFolder)
-                    .onChange(async (value) => {
-                        if (value.trim()) {
-                            this.plugin.settings.customEmojiFolder = value.trim();
-                            await this.plugin.saveSettings();
-
-                            // Restart watcher with new folder
-                            if (this.plugin.settings.enableCustomEmoji) {
-                                await this.startCustomEmojiWatcher();
-                            }
-                        }
-                    })
-            );
-
-        // Upload custom emoji
-        new Setting(containerEl)
-            .setName('Upload custom emoji')
-            .setDesc('Upload an image file to use as a custom emoji')
-            .addButton((button) =>
-                button.setButtonText('Upload').onClick(() => {
-                    this.showUploadDialog();
-                })
-            );
-
-        // Custom emoji gallery
-        if (this.plugin.settings.customEmojis.length > 0) {
-            containerEl.createEl('h4', { text: 'Custom Emoji Gallery' });
-
-            const gallery = containerEl.createDiv('emoji-gallery');
-
-            for (const metadata of this.plugin.settings.customEmojis) {
-                this.renderEmojiCard(gallery, metadata);
-            }
-        } else {
-            containerEl.createEl('p', {
-                text: 'No custom emoji yet. Upload images or add them to the custom emoji folder.',
-                cls: 'setting-item-description',
+    // Restart the watcher once the user stops typing a folder path
+    private readonly restartWatcherDebounced = debounce(
+        () => {
+            void this.plugin.startCustomEmojiWatcher().then(() => {
+                this.update();
             });
-        }
+        },
+        1000,
+        true
+    );
 
-        // Help section
-        containerEl.createEl('h3', { text: 'Help' });
-        const helpText = containerEl.createEl('div', { cls: 'setting-item-description' });
-        helpText.innerHTML = `
-            <p><strong>Using emoji in notes:</strong></p>
-            <ul>
-                <li>Type <code>:shortcode:</code> to render emoji (e.g., <code>:thumbsup:</code>)</li>
-                <li>Use aliases for convenience (e.g., <code>:+1:</code> works for thumbsup)</li>
-                <li>Add custom emoji by uploading images or placing them in the custom emoji folder</li>
-            </ul>
-            <p><strong>Custom emoji tips:</strong></p>
-            <ul>
-                <li>Supported formats: PNG, JPG, GIF, SVG, WebP</li>
-                <li>Filename becomes the shortcode (e.g., <code>logo.png</code> → <code>:logo:</code>)</li>
-                <li>Spaces and special characters in filenames are converted to underscores</li>
-                <li>Add aliases to make emoji easier to find</li>
-            </ul>
-            <p><strong>Managing aliases:</strong></p>
-            <ul>
-                <li>Custom emoji aliases can be edited using the <strong>Edit Aliases</strong> button on each emoji card above</li>
-                <li>Enter multiple aliases separated by commas (e.g., <code>logo, brand, company</code>)</li>
-                <li>Unicode emoji aliases are provided by Emojibase and cannot be customized</li>
-            </ul>
-        `;
+    constructor(
+        app: App,
+        private readonly plugin: SlackEmojiPlugin
+    ) {
+        super(app, plugin);
+        this.icon = 'smile-plus';
+    }
+
+    getSettingDefinitions(): SettingDefinitionItem[] {
+        const customEmojiEnabled = (): boolean => this.plugin.settings.enableCustomEmoji;
+
+        return [
+            {
+                type: 'group',
+                heading: 'Features',
+                items: [
+                    {
+                        name: 'Enable Unicode emoji',
+                        desc: 'Render standard Unicode emoji using Emojibase data, for example :thumbsup: → 👍.',
+                        control: { type: 'toggle', key: 'enableUnicodeEmoji' },
+                    },
+                    {
+                        name: 'Enable custom emoji',
+                        desc: 'Load custom emoji images from a folder and render them in notes.',
+                        control: { type: 'toggle', key: 'enableCustomEmoji' },
+                    },
+                    {
+                        name: 'Enable autocomplete',
+                        desc: 'Show emoji suggestions while typing :shortcode.',
+                        control: { type: 'toggle', key: 'enableAutocomplete' },
+                    },
+                    {
+                        name: 'Autocomplete minimum characters',
+                        desc: 'Characters to type after the colon before suggestions appear.',
+                        control: {
+                            type: 'number',
+                            key: 'autocompleteMinChars',
+                            min: 0,
+                            step: 1,
+                            defaultValue: 2,
+                            disabled: () => !this.plugin.settings.enableAutocomplete,
+                        },
+                    },
+                ],
+            },
+            {
+                type: 'group',
+                heading: 'Custom emoji',
+                visible: customEmojiEnabled,
+                items: [
+                    {
+                        name: 'Custom emoji folder',
+                        desc: 'Vault folder containing custom emoji images. It is created if it does not exist.',
+                        control: {
+                            type: 'text',
+                            key: 'customEmojiFolder',
+                            placeholder: `${this.app.vault.configDir}/emoji`,
+                            validate: (value) =>
+                                value.trim() ? undefined : 'Enter a folder path.',
+                        },
+                    },
+                ],
+            },
+            {
+                type: 'list',
+                heading: 'Emoji gallery',
+                visible: customEmojiEnabled,
+                emptyState:
+                    'No custom emoji yet. Upload an image or add files to the custom emoji folder.',
+                addItem: {
+                    name: 'Upload custom emoji',
+                    action: () => {
+                        this.showUploadDialog();
+                    },
+                },
+                onDelete: (index) => {
+                    const metadata = this.plugin.settings.customEmojis[index];
+                    if (metadata) this.confirmDelete(metadata.shortcode);
+                },
+                items: this.plugin.settings.customEmojis.map((metadata) =>
+                    this.emojiItem(metadata)
+                ),
+            },
+            {
+                type: 'group',
+                heading: 'Help',
+                items: [
+                    {
+                        name: 'Using emoji in notes',
+                        desc: 'Type :shortcode: to render an emoji, for example :thumbsup:. Aliases work too, so :+1: also renders 👍.',
+                        searchable: false,
+                    },
+                    {
+                        name: 'Custom emoji files',
+                        desc: 'Supported formats are PNG, JPG, GIF, SVG and WebP. The filename becomes the shortcode, so logo.png is :logo:. Spaces and special characters become underscores.',
+                        searchable: false,
+                    },
+                    {
+                        name: 'Aliases',
+                        desc: 'Use the pencil button on a gallery entry to edit its aliases. Unicode emoji aliases come from Emojibase and cannot be changed.',
+                        searchable: false,
+                    },
+                ],
+            },
+        ];
+    }
+
+    async setControlValue(key: string, value: unknown): Promise<void> {
+        const { settings } = this.plugin;
+
+        switch (key) {
+            case 'enableUnicodeEmoji':
+                settings.enableUnicodeEmoji = value === true;
+                await this.plugin.saveSettings();
+                if (settings.enableUnicodeEmoji && this.plugin.emojiManager) {
+                    await this.plugin.emojiManager.loadUnicodeEmojis();
+                }
+                break;
+
+            case 'enableCustomEmoji':
+                settings.enableCustomEmoji = value === true;
+                await this.plugin.saveSettings();
+                if (settings.enableCustomEmoji) {
+                    await this.plugin.startCustomEmojiWatcher();
+                    // The gallery may have picked up files from disk
+                    this.update();
+                } else {
+                    this.plugin.stopCustomEmojiWatcher();
+                    this.refreshDomState();
+                }
+                break;
+
+            case 'enableAutocomplete':
+                settings.enableAutocomplete = value === true;
+                await this.plugin.saveSettings();
+                this.refreshDomState();
+                break;
+
+            case 'autocompleteMinChars':
+                if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
+                    settings.autocompleteMinChars = value;
+                    await this.plugin.saveSettings();
+                }
+                break;
+
+            case 'customEmojiFolder':
+                if (typeof value === 'string' && value.trim()) {
+                    settings.customEmojiFolder = value.trim();
+                    await this.plugin.saveSettings();
+                    if (settings.enableCustomEmoji) this.restartWatcherDebounced();
+                }
+                break;
+        }
     }
 
     /**
-     * Render a card for a custom emoji in the gallery
+     * Gallery row for one custom emoji: preview, shortcode, filename and aliases
      */
-    private renderEmojiCard(container: HTMLElement, metadata: CustomEmojiMetadata): void {
-        const card = container.createDiv('emoji-card');
+    private emojiItem(metadata: CustomEmojiMetadata): SettingDefinitionRender {
+        const name = `:${metadata.shortcode}:`;
+        const desc = this.describeEmoji(metadata);
 
-        // Get emoji data from manager
-        const emoji = this.plugin.emojiManager?.findByShortcode(metadata.shortcode);
+        return {
+            id: metadata.shortcode,
+            name,
+            desc,
+            aliases: [metadata.filename, ...metadata.aliases],
+            render: (setting) => {
+                setting.setName(name).setDesc(desc);
 
-        // Preview image
-        if (emoji?.type === 'custom') {
-            const img = card.createEl('img', { cls: 'emoji-preview-large' });
-            img.src = emoji.data;
-            img.alt = `:${metadata.shortcode}:`;
-        }
+                const emoji = this.plugin.emojiManager?.findByShortcode(metadata.shortcode);
+                if (emoji?.type === 'custom') {
+                    const img = setting.nameEl.createEl('img', {
+                        cls: 'emoji-preview emoji-gallery-preview',
+                        attr: { src: emoji.data, alt: name },
+                    });
+                    setting.nameEl.prepend(img);
+                }
 
-        // Shortcode
-        const shortcodeEl = card.createEl('div');
-        shortcodeEl.style.cssText = 'font-weight: bold; text-align: center;';
-        shortcodeEl.textContent = `:${metadata.shortcode}:`;
-
-        // Filename
-        const filenameEl = card.createEl('div');
-        filenameEl.style.cssText =
-            'font-size: 0.8em; color: var(--text-muted); text-align: center;';
-        filenameEl.textContent = metadata.filename;
-
-        // Aliases
-        if (metadata.aliases.length > 0) {
-            const aliasesEl = card.createEl('div');
-            aliasesEl.style.cssText = 'font-size: 0.8em; color: var(--text-muted);';
-            aliasesEl.textContent = `Aliases: ${metadata.aliases.map((a) => `:${a}:`).join(', ')}`;
-        }
-
-        // Action buttons
-        const actions = card.createDiv('emoji-actions');
-
-        // Edit aliases button
-        const editBtn = actions.createEl('button', { text: '✏️' });
-        editBtn.setAttribute('aria-label', 'Edit aliases');
-        editBtn.style.cssText = 'padding: 0.25rem 0.5rem; font-size: 1em; cursor: pointer;';
-        editBtn.onclick = () => {
-            this.showEditAliasesDialog(metadata);
-        };
-
-        // Delete button
-        const deleteBtn = actions.createEl('button', { text: '🗑️' });
-        deleteBtn.setAttribute('aria-label', 'Delete emoji');
-        deleteBtn.style.cssText =
-            'padding: 0.25rem 0.5rem; font-size: 1em; cursor: pointer; background-color: var(--background-modifier-error); color: var(--text-on-accent);';
-        deleteBtn.onclick = async () => {
-            await this.deleteCustomEmoji(metadata.shortcode);
+                setting.addExtraButton((button) =>
+                    button
+                        .setIcon('pencil')
+                        .setTooltip('Edit aliases')
+                        .onClick(() => {
+                            this.editAliases(metadata);
+                        })
+                );
+            },
         };
     }
 
+    private describeEmoji(metadata: CustomEmojiMetadata): string {
+        if (metadata.aliases.length === 0) return metadata.filename;
+        const aliases = metadata.aliases.map((a) => `:${a}:`).join(', ');
+        return `${metadata.filename} · Aliases: ${aliases}`;
+    }
+
+    private editAliases(metadata: CustomEmojiMetadata): void {
+        new EditAliasesModal(this.app, metadata.shortcode, metadata.aliases, async (aliases) => {
+            metadata.aliases = aliases;
+            await this.plugin.saveSettings();
+            this.plugin.emojiManager?.updateCustomEmoji(metadata.shortcode, { aliases });
+            new Notice('Aliases updated');
+            this.update();
+        }).open();
+    }
+
+    private confirmDelete(shortcode: string): void {
+        new ConfirmModal(
+            this.app,
+            'Delete custom emoji',
+            `Delete :${shortcode}:? This removes the image file from your vault.`,
+            'Delete',
+            () => this.deleteCustomEmoji(shortcode)
+        ).open();
+    }
+
     /**
-     * Show dialog to upload a custom emoji
+     * Prompt for an image file and add it as a custom emoji
      */
     private showUploadDialog(): void {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = 'image/png,image/jpeg,image/gif,image/svg+xml,image/webp';
-
-        input.onchange = async (e) => {
-            const file = (e.target as HTMLInputElement).files?.[0];
-            if (!file) return;
-
-            try {
-                // Generate shortcode from filename
-                const shortcode = this.filenameToShortcode(file.name);
-
-                // Check if shortcode already exists
-                const existing = this.plugin.emojiManager?.findByShortcode(shortcode);
-                if (existing) {
-                    new Notice(
-                        `Emoji with shortcode :${shortcode}: already exists. Please rename the file or delete the existing emoji.`
-                    );
-                    return;
-                }
-
-                // Read file as array buffer for saving
-                const arrayBuffer = await file.arrayBuffer();
-
-                // Save file to custom emoji folder
-                const folderPath = this.plugin.settings.customEmojiFolder;
-                const filePath = `${folderPath}/${file.name}`;
-
-                // Create folder if it doesn't exist
-                const folderExists = await this.app.vault.adapter.exists(folderPath);
-                if (!folderExists) {
-                    await this.app.vault.adapter.mkdir(folderPath);
-                }
-
-                // Write file to vault
-                await this.app.vault.createBinary(filePath, arrayBuffer);
-
-                // Eagerly register in manager — don't wait for vault event (unreliable for hidden folders)
-                if (this.plugin.emojiManager && this.plugin.settings.enableCustomEmoji) {
-                    const mimeType = file.type || 'application/octet-stream';
-                    const blob = new Blob([arrayBuffer], { type: mimeType });
-                    const dataUrl = await this.blobToDataUrl(blob);
-                    const emoji: CustomEmoji = {
-                        type: 'custom',
-                        shortcode,
-                        filename: file.name,
-                        filepath: filePath,
-                        data: dataUrl,
-                        aliases: [],
-                        addedDate: Date.now(),
-                    };
-                    this.plugin.emojiManager.addCustomEmoji(emoji);
-                }
-
-                // Save metadata for gallery display
-                const metadata: CustomEmojiMetadata = {
-                    shortcode,
-                    filename: file.name,
-                    aliases: [],
-                    addedDate: Date.now(),
-                };
-                this.plugin.settings.customEmojis.push(metadata);
-                await this.plugin.saveSettings();
-
-                new Notice(`Custom emoji :${shortcode}: uploaded successfully!`);
-
-                // Refresh display
-                this.display();
-            } catch (error) {
-                console.error('Failed to upload custom emoji:', error);
-                new Notice('Failed to upload custom emoji. See console for details.');
-            }
-        };
-
+        const input = createEl('input', { type: 'file', attr: { accept: ACCEPTED_IMAGE_TYPES } });
+        input.addEventListener('change', () => {
+            const file = input.files?.[0];
+            if (file) void this.uploadCustomEmoji(file);
+        });
         input.click();
     }
 
-    /**
-     * Show dialog to edit aliases for a custom emoji
-     */
-    private showEditAliasesDialog(metadata: CustomEmojiMetadata): void {
-        const modal = document.createElement('div');
-        modal.style.cssText = `
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background: var(--background-primary);
-            border: 1px solid var(--background-modifier-border);
-            border-radius: 8px;
-            padding: 1.5rem;
-            z-index: 1000;
-            min-width: 400px;
-            max-width: 600px;
-        `;
-
-        const overlay = document.createElement('div');
-        overlay.style.cssText = `
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0, 0, 0, 0.5);
-            z-index: 999;
-        `;
-
-        const title = modal.createEl('h3', { text: `Edit aliases for :${metadata.shortcode}:` });
-        title.style.marginTop = '0';
-
-        modal.createEl('p', {
-            text: 'Enter aliases separated by commas (e.g., logo, brand, company)',
-            cls: 'setting-item-description',
-        });
-
-        const input = modal.createEl('textarea');
-        input.value = metadata.aliases.join(', ');
-        input.style.cssText = 'width: 100%; min-height: 80px; margin-bottom: 1rem;';
-
-        const buttons = modal.createDiv();
-        buttons.style.cssText = 'display: flex; gap: 0.5rem; justify-content: flex-end;';
-
-        const saveBtn = buttons.createEl('button', { text: 'Save' });
-        saveBtn.style.cssText = 'padding: 0.5rem 1rem;';
-        saveBtn.onclick = async () => {
-            const aliasesText = input.value.trim();
-            const aliases = aliasesText
-                ? aliasesText.split(',').map((a) => a.trim().toLowerCase())
-                : [];
-
-            // Update metadata
-            metadata.aliases = aliases;
-
-            // Save to settings
-            await this.plugin.saveSettings();
-
-            // Update in emoji manager
-            if (this.plugin.emojiManager) {
-                this.plugin.emojiManager.updateCustomEmoji(metadata.shortcode, { aliases });
-            }
-
-            // Close modal
-            document.body.removeChild(overlay);
-            document.body.removeChild(modal);
-
-            new Notice('Aliases updated');
-            this.display();
-        };
-
-        const cancelBtn = buttons.createEl('button', { text: 'Cancel' });
-        cancelBtn.style.cssText = 'padding: 0.5rem 1rem;';
-        cancelBtn.onclick = () => {
-            document.body.removeChild(overlay);
-            document.body.removeChild(modal);
-        };
-
-        overlay.onclick = () => {
-            document.body.removeChild(overlay);
-            document.body.removeChild(modal);
-        };
-
-        document.body.appendChild(overlay);
-        document.body.appendChild(modal);
-        input.focus();
-    }
-
-    /**
-     * Delete a custom emoji
-     */
-    private async deleteCustomEmoji(shortcode: string): Promise<void> {
-        const confirmed = confirm(
-            `Are you sure you want to delete the custom emoji :${shortcode}:? This will remove the file from your vault.`
-        );
-        if (!confirmed) return;
-
+    private async uploadCustomEmoji(file: File): Promise<void> {
         try {
-            // Find metadata
-            const metadata = this.plugin.settings.customEmojis.find(
-                (m) => m.shortcode === shortcode
-            );
-            if (!metadata) {
-                new Notice('Emoji not found in settings');
+            const shortcode = filenameToShortcode(file.name);
+
+            if (this.plugin.emojiManager?.findByShortcode(shortcode)) {
+                new Notice(
+                    `Emoji :${shortcode}: already exists. Rename the file or delete the existing emoji.`
+                );
                 return;
             }
 
-            // Get emoji to find filepath
-            const emoji = this.plugin.emojiManager?.findByShortcode(shortcode);
-            if (emoji?.type === 'custom') {
-                // Delete file from vault
-                const file = this.app.vault.getAbstractFileByPath(emoji.filepath);
-                if (file) {
-                    await this.app.vault.delete(file);
-                }
+            const arrayBuffer = await file.arrayBuffer();
+
+            const folderPath = this.plugin.settings.customEmojiFolder;
+            const filePath = `${folderPath}/${file.name}`;
+
+            // Use the adapter: the default folder lives in the hidden config folder
+            if (!(await this.app.vault.adapter.exists(folderPath))) {
+                await this.app.vault.adapter.mkdir(folderPath);
+            }
+            await this.app.vault.adapter.writeBinary(filePath, arrayBuffer);
+
+            // Register right away; vault events are unreliable for hidden folders
+            if (this.plugin.emojiManager && this.plugin.settings.enableCustomEmoji) {
+                const blob = new Blob([arrayBuffer], {
+                    type: file.type || 'application/octet-stream',
+                });
+                const emoji: CustomEmoji = {
+                    type: 'custom',
+                    shortcode,
+                    filename: file.name,
+                    filepath: filePath,
+                    data: await blobToDataUrl(blob),
+                    aliases: [],
+                    addedDate: Date.now(),
+                };
+                this.plugin.emojiManager.addCustomEmoji(emoji);
             }
 
-            // Remove from settings
+            this.plugin.settings.customEmojis.push({
+                shortcode,
+                filename: file.name,
+                aliases: [],
+                addedDate: Date.now(),
+            });
+            await this.plugin.saveSettings();
+
+            new Notice(`Custom emoji :${shortcode}: added`);
+            this.update();
+        } catch (error) {
+            console.error('Failed to upload custom emoji:', error);
+            new Notice('Failed to upload custom emoji. See the developer console for details.');
+        }
+    }
+
+    private async deleteCustomEmoji(shortcode: string): Promise<void> {
+        try {
+            const emoji = this.plugin.emojiManager?.findByShortcode(shortcode);
+            if (emoji?.type === 'custom' && (await this.app.vault.adapter.exists(emoji.filepath))) {
+                await this.app.vault.adapter.remove(emoji.filepath);
+            }
+
             this.plugin.settings.customEmojis = this.plugin.settings.customEmojis.filter(
                 (m) => m.shortcode !== shortcode
             );
             await this.plugin.saveSettings();
-
-            // Remove from emoji manager
-            if (this.plugin.emojiManager) {
-                this.plugin.emojiManager.removeCustomEmoji(shortcode);
-            }
+            this.plugin.emojiManager?.removeCustomEmoji(shortcode);
 
             new Notice(`Custom emoji :${shortcode}: deleted`);
-            this.display();
+            this.update();
         } catch (error) {
             console.error('Failed to delete custom emoji:', error);
-            new Notice('Failed to delete custom emoji. See console for details.');
+            new Notice('Failed to delete custom emoji. See the developer console for details.');
         }
     }
+}
 
-    /**
-     * Convert filename to shortcode
-     */
-    private filenameToShortcode(filename: string): string {
-        const name = filename.replace(/\.[^.]+$/, '');
-        return name.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
-    }
+/**
+ * Convert an image filename to a shortcode
+ */
+export function filenameToShortcode(filename: string): string {
+    const name = filename.replace(/\.[^.]+$/, '');
+    return name.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+}
 
-    /**
-     * Convert blob to data URL
-     */
-    private blobToDataUrl(blob: Blob): Promise<string> {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => {
-                resolve(reader.result as string);
-            };
-            reader.onerror = reject;
-            reader.readAsDataURL(blob);
-        });
-    }
-
-    /**
-     * Start custom emoji watcher
-     */
-    private async startCustomEmojiWatcher(): Promise<void> {
-        if (this.plugin.emojiWatcher) {
-            this.plugin.emojiWatcher.stop();
-        }
-
-        if (this.plugin.emojiManager) {
-            const { CustomEmojiWatcher } = await import('./custom-emoji-watcher');
-            this.plugin.emojiWatcher = new CustomEmojiWatcher(
-                this.app.vault,
-                this.plugin.emojiManager,
-                this.plugin.settings.customEmojiFolder
-            );
-            await this.plugin.emojiWatcher.start();
-            await this.plugin.syncCustomEmojiMetadata();
-            new Notice('Custom emoji watcher restarted');
-        }
-    }
-
-    /**
-     * Stop custom emoji watcher
-     */
-    private stopCustomEmojiWatcher(): void {
-        if (this.plugin.emojiWatcher) {
-            this.plugin.emojiWatcher.stop();
-            this.plugin.emojiWatcher = null;
-            new Notice('Custom emoji watcher stopped');
-        }
-    }
+function blobToDataUrl(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            resolve(reader.result as string);
+        };
+        reader.onerror = () => {
+            reject(reader.error ?? new Error('Failed to read file'));
+        };
+        reader.readAsDataURL(blob);
+    });
 }

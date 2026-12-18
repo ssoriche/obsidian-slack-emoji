@@ -21,7 +21,7 @@ export class EmojiPostProcessor {
         }
 
         // Walk through all text nodes
-        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
 
         const nodesToProcess: { node: Text; matches: RegExpMatchArray[] }[] = [];
 
@@ -75,7 +75,7 @@ export class EmojiPostProcessor {
 
         for (const match of matches) {
             const matchIndex = match.index ?? 0;
-            const shortcode = match[1];
+            const shortcode = match[1] ?? '';
             const emoji = this.emojiManager.findByShortcode(shortcode);
 
             // Add text before match
@@ -85,7 +85,7 @@ export class EmojiPostProcessor {
 
             // Add emoji or keep original text
             if (emoji) {
-                fragments.push(this.createEmojiElement(emoji, shortcode));
+                fragments.push(this.createEmojiElement(node.ownerDocument, emoji, shortcode));
             } else {
                 fragments.push(match[0]); // Keep original :shortcode:
             }
@@ -101,7 +101,7 @@ export class EmojiPostProcessor {
         // Replace node with fragments
         for (const fragment of fragments) {
             if (typeof fragment === 'string') {
-                parent.insertBefore(document.createTextNode(fragment), node);
+                parent.insertBefore(node.ownerDocument.createTextNode(fragment), node);
             } else {
                 parent.insertBefore(fragment, node);
             }
@@ -112,12 +112,13 @@ export class EmojiPostProcessor {
 
     /**
      * Create an HTML element for an emoji
+     * @param doc The document that owns the text being replaced
      * @param emoji The emoji object
      * @param matchedShortcode The shortcode that was matched in the text (for title attribute)
      */
-    private createEmojiElement(emoji: Emoji, matchedShortcode: string): HTMLElement {
+    private createEmojiElement(doc: Document, emoji: Emoji, matchedShortcode: string): HTMLElement {
         if (emoji.type === 'unicode') {
-            const span = document.createElement('span');
+            const span = doc.createElement('span');
             span.className = 'emoji emoji-unicode';
             span.textContent = emoji.unicode;
             span.setAttribute('data-emoji', emoji.shortcode);
@@ -125,7 +126,7 @@ export class EmojiPostProcessor {
             span.setAttribute('title', `:${matchedShortcode}:`);
             return span;
         } else {
-            const img = document.createElement('img');
+            const img = doc.createElement('img');
             img.className = 'emoji emoji-custom';
             img.src = emoji.data;
             img.alt = `:${matchedShortcode}:`;

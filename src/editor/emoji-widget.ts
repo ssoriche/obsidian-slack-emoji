@@ -1,4 +1,5 @@
 import { WidgetType } from '@codemirror/view';
+import type { EditorView } from '@codemirror/view';
 import type { Emoji } from '../types/emoji';
 
 /**
@@ -15,9 +16,10 @@ export class EmojiWidget extends WidgetType {
     /**
      * Render the emoji as a DOM element
      */
-    toDOM(): HTMLElement {
+    toDOM(view: EditorView): HTMLElement {
+        const doc = view.dom.ownerDocument;
         if (this.emoji.type === 'unicode') {
-            const span = document.createElement('span');
+            const span = doc.createElement('span');
             span.className = 'emoji emoji-unicode cm-emoji';
             span.textContent = this.emoji.unicode;
             span.setAttribute('data-emoji', this.emoji.shortcode);
@@ -25,7 +27,7 @@ export class EmojiWidget extends WidgetType {
             span.setAttribute('title', `:${this.matchedShortcode}:`);
             return span;
         } else {
-            const img = document.createElement('img');
+            const img = doc.createElement('img');
             img.className = 'emoji emoji-custom cm-emoji';
             img.src = this.emoji.data;
             img.alt = `:${this.matchedShortcode}:`;

@@ -1,3 +1,4 @@
+import type { CompactEmoji } from 'emojibase';
 import type { UnicodeEmoji } from '../types/emoji';
 
 /**
@@ -21,29 +22,20 @@ export class EmojiLoader {
             const shortcodeData = await import('emojibase-data/en/shortcodes/github.json');
 
             // Transform to our format
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            this.cache = emojiData.default.map((emoji: any) => {
-                // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-                const hexcode: string = emoji.hexcode;
-                let shortcodes = shortcodeData.default[hexcode] || [];
+            this.cache = emojiData.default.map((emoji: CompactEmoji): UnicodeEmoji => {
+                const hexcode = emoji.hexcode;
+                const raw = shortcodeData.default[hexcode] ?? [];
 
                 // Normalize to array (Emojibase uses string for single shortcode, array for multiple)
-                if (typeof shortcodes === 'string') {
-                    shortcodes = [shortcodes];
-                }
-
-                const [canonical, ...aliases] = shortcodes;
+                const [canonical, ...aliases] = typeof raw === 'string' ? [raw] : raw;
 
                 return {
-                    type: 'unicode' as const,
-                    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+                    type: 'unicode',
                     unicode: emoji.unicode,
-                    hexcode: hexcode,
-                    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/prefer-nullish-coalescing
+                    hexcode,
                     label: emoji.label || emoji.unicode,
-                    shortcode: canonical || hexcode,
-                    aliases: aliases,
-                    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
+                    shortcode: canonical ?? hexcode,
+                    aliases,
                     category: this.mapGroup(emoji.group),
                 };
             });
@@ -51,14 +43,14 @@ export class EmojiLoader {
             return this.cache;
         } catch (error) {
             console.error('Failed to load emoji data:', error);
-            throw new Error('Failed to load emoji data');
+            throw new Error('Failed to load emoji data', { cause: error });
         }
     }
 
     /**
      * Map Emojibase group numbers to category names
      */
-    private mapGroup(group: number): string {
+    private mapGroup(group: number | undefined): string {
         const groups: Record<number, string> = {
             0: 'smileys-emotion',
             1: 'people-body',
@@ -71,7 +63,7 @@ export class EmojiLoader {
             8: 'symbols',
             9: 'flags',
         };
-        return groups[group] || 'other';
+        return group === undefined ? 'other' : (groups[group] ?? 'other');
     }
 
     /**
