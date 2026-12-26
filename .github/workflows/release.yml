@@ -71,6 +71,7 @@ jobs:
               with:
                   subject-path: |
                       plugin-release/main.js
+                      plugin-release/manifest.json
                       plugin-release/styles.css
 
             - name: Extract release notes from CHANGELOG.md
