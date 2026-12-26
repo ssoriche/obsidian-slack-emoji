@@ -278,7 +278,8 @@ EditorSuggest-based autocomplete:
 # On main: bumps package.json, manifest.json and versions.json, opens a PR
 make release VERSION=1.2.3
 
-# After the PR merges: tags main as 1.2.3 and pushes the tag
+# After the PR merges: return to main, tag it as 1.2.3 and push the tag
+git checkout main && git pull
 make tag-release VERSION=1.2.3
 ```
 
