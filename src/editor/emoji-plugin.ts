@@ -21,8 +21,9 @@ class EmojiEditorPlugin {
      * Update decorations when the view updates
      */
     update(update: ViewUpdate): void {
-        // Rebuild decorations if document changed or viewport changed
-        if (update.docChanged || update.viewportChanged) {
+        // Workspace#updateOptions reconfigures the editor after the emoji registry changes
+        const reconfigured = update.transactions.some((tr) => tr.reconfigured);
+        if (update.docChanged || update.viewportChanged || reconfigured) {
             this.decorations = this.decorator.buildDecorations(update.view);
         }
     }

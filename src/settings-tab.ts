@@ -14,7 +14,9 @@ export class SlackEmojiSettingTab extends PluginSettingTab {
     // Restart the watcher once the user stops typing a folder path
     private readonly restartWatcherDebounced = debounce(
         () => {
+            if (!this.plugin.settings.enableCustomEmoji) return;
             void this.plugin.startCustomEmojiWatcher().then(() => {
+                this.plugin.refreshOpenNotes();
                 this.update();
             });
         },
@@ -32,6 +34,8 @@ export class SlackEmojiSettingTab extends PluginSettingTab {
 
     getSettingDefinitions(): SettingDefinitionItem[] {
         const customEmojiEnabled = (): boolean => this.plugin.settings.enableCustomEmoji;
+        // Row indexes passed to onDelete refer to the rows as displayed, not to later settings
+        const galleryRows = [...this.plugin.settings.customEmojis];
 
         return [
             {
@@ -98,12 +102,10 @@ export class SlackEmojiSettingTab extends PluginSettingTab {
                     },
                 },
                 onDelete: (index) => {
-                    const metadata = this.plugin.settings.customEmojis[index];
+                    const metadata = galleryRows[index];
                     if (metadata) this.confirmDelete(metadata.shortcode);
                 },
-                items: this.plugin.settings.customEmojis.map((metadata) =>
-                    this.emojiItem(metadata)
-                ),
+                items: galleryRows.map((metadata) => this.emojiItem(metadata)),
             },
             {
                 type: 'group',
@@ -146,10 +148,13 @@ export class SlackEmojiSettingTab extends PluginSettingTab {
                 await this.plugin.saveSettings();
                 if (settings.enableCustomEmoji) {
                     await this.plugin.startCustomEmojiWatcher();
+                    this.plugin.refreshOpenNotes();
                     // The gallery may have picked up files from disk
                     this.update();
                 } else {
+                    this.restartWatcherDebounced.cancel();
                     this.plugin.stopCustomEmojiWatcher();
+                    this.plugin.refreshOpenNotes();
                     this.refreshDomState();
                 }
                 break;
@@ -270,6 +275,13 @@ export class SlackEmojiSettingTab extends PluginSettingTab {
             // Use the adapter: the default folder lives in the hidden config folder
             if (!(await this.app.vault.adapter.exists(folderPath))) {
                 await this.app.vault.adapter.mkdir(folderPath);
+            }
+            // writeBinary overwrites; the file may exist before the watcher has registered it
+            if (await this.app.vault.adapter.exists(filePath)) {
+                new Notice(
+                    `${file.name} already exists in the custom emoji folder. Rename the file or delete the existing one.`
+                );
+                return;
             }
             await this.app.vault.adapter.writeBinary(filePath, arrayBuffer);
 

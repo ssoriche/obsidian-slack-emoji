@@ -1,4 +1,4 @@
-import { Plugin } from 'obsidian';
+import { MarkdownView, Plugin } from 'obsidian';
 import type { EmojiSettings } from './types/emoji';
 import { validateSettings, findMissingMetadata } from './settings';
 import { DEFAULT_SETTINGS } from './types/emoji';
@@ -80,16 +80,20 @@ export default class SlackEmojiPlugin extends Plugin {
         if (!this.emojiManager) return;
         this.stopCustomEmojiWatcher();
 
+        const watcher = new CustomEmojiWatcher(
+            this.app.vault,
+            this.emojiManager,
+            this.settings.customEmojiFolder
+        );
+        this.emojiWatcher = watcher;
         try {
-            this.emojiWatcher = new CustomEmojiWatcher(
-                this.app.vault,
-                this.emojiManager,
-                this.settings.customEmojiFolder
-            );
-            await this.emojiWatcher.start();
+            await watcher.start();
         } catch (error) {
             console.error('Failed to start custom emoji watcher:', error);
         }
+
+        // Stopped or replaced while loading
+        if (this.emojiWatcher !== watcher) return;
 
         // Sync metadata for any on-disk emoji missing from settings
         await this.syncCustomEmojiMetadata();
@@ -109,6 +113,19 @@ export default class SlackEmojiPlugin extends Plugin {
             for (const emoji of this.emojiManager.getCustomEmojis()) {
                 this.emojiManager.removeCustomEmoji(emoji.shortcode);
             }
+        }
+    }
+
+    /**
+     * Re-render open notes after the set of available emoji changes
+     */
+    refreshOpenNotes(): void {
+        // Live preview: rebuilds decorations, see EmojiEditorPlugin.update
+        this.app.workspace.updateOptions();
+
+        // Reading mode: rerun the post-processor
+        for (const { view } of this.app.workspace.getLeavesOfType('markdown')) {
+            if (view instanceof MarkdownView) view.previewMode.rerender(true);
         }
     }
 

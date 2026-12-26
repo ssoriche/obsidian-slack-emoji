@@ -88,6 +88,18 @@ describe('CustomEmojiWatcher', () => {
             // Should call offref for each registered handler (4 events)
             expect(mockVault.offref).toHaveBeenCalledTimes(4);
         });
+
+        it('should not register handlers or emoji when stopped during startup', async () => {
+            const mockFile = createMockFile('.obsidian/emoji/test.png', 'test.png');
+            (mockVault.getFiles as ReturnType<typeof vi.fn>).mockReturnValue([mockFile]);
+
+            const starting = watcher.start();
+            watcher.stop();
+            await starting;
+
+            expect(mockVault.on).not.toHaveBeenCalled();
+            expect(manager.getStats().custom).toBe(0);
+        });
     });
 
     describe('emoji file detection', () => {
