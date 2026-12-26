@@ -5,6 +5,9 @@ on:
         paths:
             - 'package.json'
 
+env:
+    BUN_VERSION: '1.5'
+
 jobs:
     regenerate-lockfile:
         # Only run on Dependabot PRs
@@ -24,7 +27,7 @@ jobs:
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: latest
+                  bun-version: ${{ env.BUN_VERSION }}
 
             - name: Regenerate lockfile
               run: |
