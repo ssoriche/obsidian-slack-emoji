@@ -16,6 +16,8 @@ export class CustomEmojiWatcher {
     private imageExtensions = ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp'];
     private eventRefs: EventRef[] = [];
     private pollTimer: number | null = null;
+    // Set by stop() so work already in flight neither registers handlers nor adds emoji
+    private stopped = false;
 
     constructor(vault: Vault, emojiManager: EmojiManager, folderPath: string) {
         this.vault = vault;
@@ -27,8 +29,11 @@ export class CustomEmojiWatcher {
      * Start watching the folder for changes
      */
     async start(): Promise<void> {
+        this.stopped = false;
+
         // Load existing emoji from the folder
         await this.loadExistingEmoji();
+        if (this.isStopped()) return;
 
         // Register vault event handlers.
         // Use path-based detection (isEmojiPath) rather than isTFile so that files in
@@ -66,6 +71,7 @@ export class CustomEmojiWatcher {
      * Stop watching the folder
      */
     stop(): void {
+        this.stopped = true;
         if (this.pollTimer !== null) {
             window.clearInterval(this.pollTimer);
             this.pollTimer = null;
@@ -75,6 +81,10 @@ export class CustomEmojiWatcher {
             this.vault.offref(eventRef);
         }
         this.eventRefs = [];
+    }
+
+    private isStopped(): boolean {
+        return this.stopped;
     }
 
     /**
@@ -167,6 +177,7 @@ export class CustomEmojiWatcher {
             const mimeType = this.getMimeType(file.extension);
             const blob = new Blob([arrayBuffer], { type: mimeType });
             const dataUrl = await this.blobToDataUrl(blob);
+            if (this.isStopped()) return;
 
             const shortcode = this.filenameToShortcode(file.name);
 
@@ -199,6 +210,7 @@ export class CustomEmojiWatcher {
             const mimeType = this.getMimeType(ext);
             const blob = new Blob([arrayBuffer], { type: mimeType });
             const dataUrl = await this.blobToDataUrl(blob);
+            if (this.isStopped()) return;
 
             const shortcode = this.filenameToShortcode(filename);
 
